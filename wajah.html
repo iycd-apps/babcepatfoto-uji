@@ -176,7 +176,7 @@ function tampilHasil() {
 
 function qr() {
   const q = qrcode(0, 'L');
-  q.addData('https://drive.google.com/uc?export=download&id=' + hasil[idx]);
+  q.addData(new URL('foto.html#id=' + hasil[idx], location.href).href);
   q.make();
   $('qr').innerHTML = q.createSvgTag({ cellSize: 4, margin: 0, scalable: true });
   $('jumlah').textContent = `${hasil.length} foto ditemukan`;
