@@ -7,7 +7,7 @@
 <title>Uji kamera dan wajah</title>
 <style>
   body { margin: 0; font: 15px system-ui, sans-serif; background: #111; color: #eee; }
-  main { max-width: 720px; margin: auto; padding: 14px; }
+  main { max-width: 720px; margin: auto; padding: 14px 14px 320px; } /* ruang agar foto bisa digulir ke atas kotak QR */
   h1 { font-size: 18px; margin: 0 0 8px; }
   #stat { font: 12px ui-monospace, monospace; color: #9c9; white-space: pre-wrap; min-height: 3em; }
   .kamera { position: relative; background: #000; border-radius: 10px; overflow: hidden; aspect-ratio: 4 / 3; }
@@ -20,10 +20,14 @@
   #hasil { display: grid; grid-template-columns: repeat(3, 1fr); gap: 3px; }
   #hasil figure { margin: 0; position: relative; }
   #hasil img { width: 100%; aspect-ratio: 1; object-fit: cover; display: block; }
-  #qr { display: none; position: fixed; left: 16px; bottom: 16px; z-index: 10; box-sizing: border-box; width: 280px; height: 280px; padding: 12px; flex-direction: column; align-items: center; justify-content: center; text-align: center; background: #fff; color: #111; border-radius: 12px; box-shadow: 0 4px 16px rgba(0,0,0,.4); }
+  #qr { display: none; position: fixed; left: 16px; bottom: 16px; z-index: 10; box-sizing: border-box; width: 280px; min-height: 280px; padding: 12px; flex-direction: column; align-items: center; justify-content: center; text-align: center; background: #fff; color: #111; border-radius: 12px; box-shadow: 0 4px 16px rgba(0,0,0,.4); }
   #qr svg { width: 200px; height: 200px; display: block; }
   #qr p { margin: 6px 0 2px; font-size: 15px; font-weight: 600; }
   #qr a { color: #075; font-size: 12px; }
+  #hasil figure.cocok { cursor: pointer; }
+  #hasil figure.cocok::after { content: 'QR'; position: absolute; top: 6px; right: 6px; padding: 3px 7px; border-radius: 6px; background: #fff; color: #111; font: 700 13px system-ui; }
+  #hasil figure.dipilih { outline: 4px solid #2c8; outline-offset: -4px; }
+  #qr button { flex: none; margin-top: 6px; padding: 6px 12px; font-size: 13px; }
   #hasil figcaption { position: absolute; inset: auto 0 0; font: 11px ui-monospace, monospace; background: #000a; padding: 2px 4px; }
 </style>
 </head>
@@ -36,7 +40,7 @@
     <button type="button" id="ok" disabled>OK, cari foto saya</button>
     <button type="button" id="potret" class="kedua" disabled>Ambil foto contoh</button>
   </div>
-  <div id="qr" aria-live="polite"><div id="qrgambar"></div><p>Pindai untuk menyimpan foto ke HP</p><a id="qrlink" target="_blank" rel="noopener">Buka galeri</a></div>
+  <div id="qr" aria-live="polite"><div id="qrgambar"></div><p>Pindai untuk menyimpan foto ke HP</p><a id="qrlink" target="_blank" rel="noopener">Buka galeri</a><button type="button" id="qrsemua" hidden>Semua foto</button></div>
   <div id="hasil"></div>
 </main>
 <script src="https://cdn.jsdelivr.net/npm/@vladmandic/face-api@1.7.15/dist/face-api.js"></script>
@@ -138,9 +142,16 @@ async function cari() {
   const cocok = urut.filter((x) => x.jarak < BATAS);
   say(`cari: ${cocok.length} foto cocok (batas ${BATAS}) dari ${index.length}, ${ms(t0)}; terdekat: ${urut.slice(0, 5).map((x) => x.jarak.toFixed(2)).join(', ') || 'tidak ada foto berwajah'}`);
   // Uji: tampilkan 5 terdekat walau di atas batas, agar terlihat seberapa jauh dari cocok.
-  tampilkanQr(cocok.map((x) => x.p.id));
+  const semua = cocok.map((x) => x.p.id);
+  tampilkanQr(semua);
+  $('qrsemua').onclick = () => { tampilkanQr(semua); tandai(null); };
   $('hasil').replaceChildren(...urut.slice(0, 5).map(({ p, jarak }) => {
     const fig = document.createElement('figure');
+    // Tamu memilih: ketuk satu foto, QR di pojok berisi foto itu saja.
+    if (jarak < BATAS) {
+      fig.className = 'cocok';
+      fig.onclick = () => { tampilkanQr([p.id], semua.length); tandai(fig); };
+    }
     const img = document.createElement('img');
     img.src = p.src; img.alt = p.name;
     const cap = document.createElement('figcaption');
@@ -151,7 +162,11 @@ async function cari() {
 }
 
 // K-7: QR berisi alamat galeri unduh untuk foto yang cocok saja.
-function tampilkanQr(ids) {
+function tandai(fig) {
+  document.querySelectorAll('#hasil figure').forEach((f) => f.classList.toggle('dipilih', f === fig));
+}
+
+function tampilkanQr(ids, dariJumlah) {
   if (!ids.length) return ($('qr').style.display = 'none');
   const url = new URL('uji-galeri.html', location.href);
   url.hash = new URLSearchParams({ api, s, ids: ids.join(',') }).toString();
@@ -161,6 +176,8 @@ function tampilkanQr(ids) {
   $('qrgambar').innerHTML = qr.createSvgTag({ cellSize: 4, margin: 2, scalable: true });
   $('qrlink').href = url.href;
   $('qrlink').textContent = `Buka galeri (${ids.length} foto)`;
+  $('qrsemua').hidden = !(dariJumlah > 1);
+  $('qr').querySelector('p').textContent = dariJumlah ? 'Pindai untuk menyimpan foto ini' : 'Pindai untuk menyimpan foto ke HP';
   $('qr').style.display = 'flex';
   say(`qr: ${url.href.length} karakter, versi ${qr.getModuleCount()} modul`);
 }
