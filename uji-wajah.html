@@ -20,6 +20,10 @@
   #hasil { display: grid; grid-template-columns: repeat(3, 1fr); gap: 3px; }
   #hasil figure { margin: 0; position: relative; }
   #hasil img { width: 100%; aspect-ratio: 1; object-fit: cover; display: block; }
+  #qr { display: none; gap: 16px; align-items: center; margin: 12px 0; padding: 12px; background: #fff; color: #111; border-radius: 10px; }
+  #qr svg { width: 220px; height: 220px; flex: none; }
+  #qr p { margin: 0 0 8px; font-size: 20px; font-weight: 600; }
+  #qr a { color: #075; word-break: break-all; font-size: 12px; }
   #hasil figcaption { position: absolute; inset: auto 0 0; font: 11px ui-monospace, monospace; background: #000a; padding: 2px 4px; }
 </style>
 </head>
@@ -32,9 +36,11 @@
     <button type="button" id="ok" disabled>OK, cari foto saya</button>
     <button type="button" id="potret" class="kedua" disabled>Ambil foto contoh</button>
   </div>
+  <div id="qr" aria-live="polite"><div id="qrgambar"></div><div><p>Pindai untuk menyimpan foto ke HP</p><a id="qrlink" target="_blank" rel="noopener">Buka galeri</a></div></div>
   <div id="hasil"></div>
 </main>
 <script src="https://cdn.jsdelivr.net/npm/@vladmandic/face-api@1.7.15/dist/face-api.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/qrcode-generator@2.0.4/dist/qrcode.js"></script>
 <script>
 // Pakai: uji-wajah.html#api=<URL /exec>&s=<token>
 // "Ambil foto contoh" meniru fotografer: satu bingkai kamera diunggah ke folder uji, lalu ikut dicari.
@@ -132,6 +138,7 @@ async function cari() {
   const cocok = urut.filter((x) => x.jarak < BATAS);
   say(`cari: ${cocok.length} foto cocok (batas ${BATAS}) dari ${index.length}, ${ms(t0)}; terdekat: ${urut.slice(0, 5).map((x) => x.jarak.toFixed(2)).join(', ') || 'tidak ada foto berwajah'}`);
   // Uji: tampilkan 5 terdekat walau di atas batas, agar terlihat seberapa jauh dari cocok.
+  tampilkanQr(cocok.map((x) => x.p.id));
   $('hasil').replaceChildren(...urut.slice(0, 5).map(({ p, jarak }) => {
     const fig = document.createElement('figure');
     const img = document.createElement('img');
@@ -141,6 +148,21 @@ async function cari() {
     fig.append(img, cap);
     return fig;
   }));
+}
+
+// K-7: QR berisi alamat galeri unduh untuk foto yang cocok saja.
+function tampilkanQr(ids) {
+  if (!ids.length) return ($('qr').style.display = 'none');
+  const url = new URL('uji-galeri.html', location.href);
+  url.hash = new URLSearchParams({ api, s, ids: ids.join(',') }).toString();
+  const qr = qrcode(0, 'L');
+  qr.addData(url.href);
+  qr.make();
+  $('qrgambar').innerHTML = qr.createSvgTag({ cellSize: 4, margin: 2, scalable: true });
+  $('qrlink').href = url.href;
+  $('qrlink').textContent = `Buka galeri (${ids.length} foto)`;
+  $('qr').style.display = 'flex';
+  say(`qr: ${url.href.length} karakter, versi ${qr.getModuleCount()} modul`);
 }
 
 async function potret() {

@@ -34,6 +34,8 @@
 // Pakai: uji-galeri.html#api=<URL /exec>&s=<token>
 const q = new URLSearchParams(location.hash.slice(1));
 const api = q.get('api'), s = q.get('s');
+// shortcut: daftar foto hasil cari dibawa di link (ids=…); versi akhir memakai token link snapshot dari Apps Script (K-7, L-2)
+const pilih = q.get('ids') ? new Set(q.get('ids').split(',')) : null;
 const stat = document.getElementById('stat');
 const log = [];
 const say = (line) => { log.push(line); stat.textContent = log.join('\n'); };
@@ -50,6 +52,7 @@ async function call(params) {
 async function main() {
   if (!api || !s) return say('Isi #api=…&s=… di alamat halaman.');
   const d = await call({ a: 'daftar' });
+  if (pilih) d.photos = d.photos.filter((p) => pilih.has(p.id));
   say(`daftar: ${d.photos.length} foto, ${d.total} ms (server ${d.ms} ms)`);
   const grid = document.getElementById('grid');
   const imgs = {};
