@@ -7,7 +7,7 @@
 <style>
   * { box-sizing: border-box; }
   html, body { margin: 0; height: 100%; background: #0e0f11; color: #f2f2f2; font: 16px/1.4 system-ui, -apple-system, sans-serif; }
-  section { display: flex; flex-direction: column; height: 100vh; height: 100dvh; }
+  section { position: relative; display: flex; flex-direction: column; height: 100vh; height: 100dvh; }
   [hidden] { display: none !important; }
   .kam { flex: 1; min-height: 0; position: relative; overflow: hidden; background: #000; }
   #video { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; transform: scaleX(-1); }
@@ -22,6 +22,11 @@
     background-repeat: no-repeat; }
   .panel, .bawah { display: flex; align-items: center; justify-content: center; gap: 20px; padding: 16px 20px 24px; flex-wrap: wrap; text-align: center; }
   .panel > div { max-width: 520px; }
+  /* Layar kamera: tombol mengambang di atas video. */
+  #kamera .panel { position: absolute; left: 0; right: 0; bottom: 0; padding: 60px 20px 28px; background: linear-gradient(transparent, rgba(0,0,0,.8)); }
+  #kamera .panel button { min-width: 260px; padding: 18px 40px; font-size: 22px; box-shadow: 0 4px 18px rgba(0,0,0,.4); }
+  #kamera .panel p { color: #e6e8eb; text-shadow: 0 1px 4px rgba(0,0,0,.8); }
+  .tombol.teks { background: none; color: #f2f2f2; font-weight: 600; text-shadow: 0 1px 4px rgba(0,0,0,.8); }
   h1 { margin: 0 0 6px; font-size: 22px; }
   p { margin: 4px 0; color: #a8adb5; }
   .kecil { font-size: 13px; }
@@ -36,7 +41,7 @@
   #qr svg { width: 100%; height: 100%; display: block; }
   @media (orientation: landscape) and (min-width: 700px) {
     section { flex-direction: row; }
-    .panel, .bawah { flex-direction: column; width: 320px; }
+    .bawah { flex-direction: column; width: 320px; }
     #qr { width: 240px; height: 240px; }
   }
 </style>
@@ -46,10 +51,9 @@
   <div class="kam" id="kam"><video id="video" playsinline muted autoplay></video><div id="kotak"></div></div>
   <div class="panel">
     <div>
-      <h1>Cari foto dengan wajah</h1>
       <p id="status">Menyiapkan…</p>
       <button id="cari" disabled>Cari foto saya</button><br>
-      <a id="kembali" class="tombol kedua">Kembali ke galeri</a>
+      <a id="kembali" class="tombol teks">Kembali ke galeri</a>
       <p class="kecil">Hadap ke kamera, lalu tekan Cari. Wajah Anda hanya dipakai untuk mencari dan tidak disimpan.</p>
     </div>
   </div>
@@ -216,7 +220,8 @@ function kotak(box) {
 
 async function lacak() {
   if (!$('kamera').hidden && video.readyState >= 2) {
-    const d = await faceapi.detectSingleFace(video).catch(() => null);
+    let d = null;
+    try { d = await faceapi.detectSingleFace(video); } catch {} // tugas face-api bukan Promise biasa, tidak punya .catch
     kotak(d && d.box);
   }
   setTimeout(lacak, 250);
