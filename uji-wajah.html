@@ -1,0 +1,173 @@
+<!doctype html>
+<html lang="id">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex">
+<title>Uji kamera dan wajah</title>
+<style>
+  body { margin: 0; font: 15px system-ui, sans-serif; background: #111; color: #eee; }
+  main { max-width: 720px; margin: auto; padding: 14px; }
+  h1 { font-size: 18px; margin: 0 0 8px; }
+  #stat { font: 12px ui-monospace, monospace; color: #9c9; white-space: pre-wrap; min-height: 3em; }
+  .kamera { position: relative; background: #000; border-radius: 10px; overflow: hidden; aspect-ratio: 4 / 3; }
+  video { width: 100%; height: 100%; object-fit: cover; transform: scaleX(-1); }
+  #ajakan { position: absolute; inset: auto 0 0; padding: 14px; text-align: center; font-size: 18px; background: #000a; }
+  .tombol { display: flex; gap: 8px; margin: 10px 0; }
+  button { flex: 1; padding: 14px; border: 0; border-radius: 8px; font: inherit; background: #2a6; color: #fff; }
+  button.kedua { background: #444; }
+  button:disabled { opacity: 0.4; }
+  #hasil { display: grid; grid-template-columns: repeat(3, 1fr); gap: 3px; }
+  #hasil figure { margin: 0; position: relative; }
+  #hasil img { width: 100%; aspect-ratio: 1; object-fit: cover; display: block; }
+  #hasil figcaption { position: absolute; inset: auto 0 0; font: 11px ui-monospace, monospace; background: #000a; padding: 2px 4px; }
+</style>
+</head>
+<body>
+<main>
+  <h1>Uji kamera dan wajah</h1>
+  <div id="stat">Memuat…</div>
+  <div class="kamera"><video playsinline muted></video><div id="ajakan">Menyalakan kamera…</div></div>
+  <div class="tombol">
+    <button type="button" id="ok" disabled>OK, cari foto saya</button>
+    <button type="button" id="potret" class="kedua" disabled>Ambil foto contoh</button>
+  </div>
+  <div id="hasil"></div>
+</main>
+<script src="https://cdn.jsdelivr.net/npm/@vladmandic/face-api@1.7.15/dist/face-api.js"></script>
+<script>
+// Pakai: uji-wajah.html#api=<URL /exec>&s=<token>
+// "Ambil foto contoh" meniru fotografer: satu bingkai kamera diunggah ke folder uji, lalu ikut dicari.
+const MODEL = 'https://cdn.jsdelivr.net/npm/@vladmandic/face-api@1.7.15/model/';
+const BATAS = 0.5; // jarak deskriptor; makin kecil makin ketat (bawaan face-api 0.6)
+const q = new URLSearchParams(location.hash.slice(1));
+const api = q.get('api'), s = q.get('s');
+const $ = (id) => document.getElementById(id);
+const video = document.querySelector('video');
+const log = [];
+const say = (line) => { log.push(line); $('stat').textContent = log.join('\n'); };
+const ms = (t0) => Math.round(performance.now() - t0) + ' ms';
+let index = []; // { id, name, src, faces: [Float32Array] }
+
+async function call(params) {
+  const r = await fetch(api + '?' + new URLSearchParams({ s, ...params }));
+  const j = await r.json();
+  if (j.error) throw new Error(j.error);
+  return j;
+}
+
+function loadImg(src) {
+  return new Promise((ok, fail) => { const i = new Image(); i.onload = () => ok(i); i.onerror = fail; i.src = src; });
+}
+
+async function buildIndex() {
+  const t0 = performance.now();
+  const { photos } = await call({ a: 'daftar' });
+  const known = new Set(index.map((p) => p.id));
+  const baru = photos.filter((p) => !known.has(p.id));
+  for (let i = 0; i < baru.length; i += 12) {
+    const batch = baru.slice(i, i + 12);
+    const { thumbs } = await call({ a: 'thumb', ids: batch.map((p) => p.id).join(',') });
+    for (const p of batch) {
+      // Drive belum membuat thumbnail untuk foto yang baru diunggah: pakai foto penuh.
+      const b64 = thumbs[p.id] ?? (await call({ a: 'foto', id: p.id })).data;
+      const src = 'data:image/jpeg;base64,' + b64;
+      const dets = await faceapi.detectAllFaces(await loadImg(src)).withFaceLandmarks().withFaceDescriptors();
+      index.push({ ...p, src, faces: dets.map((d) => d.descriptor) });
+    }
+  }
+  const wajah = index.reduce((n, p) => n + p.faces.length, 0);
+  say(`indeks: ${index.length} foto, ${wajah} wajah, ${baru.length} foto baru diproses dalam ${ms(t0)}`);
+}
+
+// K-15: Ajakan muncul bila wajah terlihat dan diam sekitar 1 detik; pencarian tetap menunggu OK (K-1, K-2).
+let diamSejak = 0, terakhir = null;
+async function pantau() {
+  const d = await faceapi.detectSingleFace(video, new faceapi.TinyFaceDetectorOptions({ inputSize: 224 }));
+  const now = performance.now();
+  if (!d) {
+    diamSejak = 0; terakhir = null;
+    $('ok').disabled = true;
+    $('ajakan').textContent = 'Arahkan wajah ke kamera';
+  } else {
+    const b = d.box;
+    const geser = terakhir ? Math.hypot(b.x - terakhir.x, b.y - terakhir.y) / b.width : 1;
+    if (geser > 0.08) diamSejak = now;
+    terakhir = b;
+    $('ok').disabled = false;
+    $('ajakan').textContent = now - diamSejak > 1000 ? 'Wajah terlihat. Tekan OK untuk mencari foto Anda' : 'Tahan sebentar…';
+  }
+  setTimeout(pantau, 150);
+}
+
+async function cari() {
+  const t0 = performance.now();
+  const d = await faceapi.detectSingleFace(video).withFaceLandmarks().withFaceDescriptor();
+  if (!d) return say('cari: wajah tidak terbaca, coba lagi');
+  const cocok = index
+    .map((p) => ({ p, jarak: Math.min(...p.faces.map((f) => faceapi.euclideanDistance(f, d.descriptor)), 9) }))
+    .filter((x) => x.jarak < BATAS)
+    .sort((a, b) => a.jarak - b.jarak);
+  say(`cari: ${cocok.length} foto cocok dari ${index.length}, ${ms(t0)}`);
+  $('hasil').replaceChildren(...cocok.map(({ p, jarak }) => {
+    const fig = document.createElement('figure');
+    const img = document.createElement('img');
+    img.src = p.src; img.alt = p.name;
+    const cap = document.createElement('figcaption');
+    cap.textContent = `${p.name} · ${jarak.toFixed(2)}`;
+    fig.append(img, cap);
+    return fig;
+  }));
+}
+
+async function potret() {
+  const t0 = performance.now();
+  $('potret').disabled = true;
+  const c = document.createElement('canvas');
+  c.width = video.videoWidth; c.height = video.videoHeight;
+  c.getContext('2d').drawImage(video, 0, 0);
+  const data = c.toDataURL('image/jpeg', 0.9).split(',')[1];
+  try {
+    await fetch(api, {
+      method: 'POST',
+      headers: { 'Content-Type': 'text/plain' },
+      body: JSON.stringify({ s, a: 'unggah', name: `KAMERA-${Date.now()}.jpg`, data }),
+    }).then((r) => r.json()).then((j) => { if (j.error) throw new Error(j.error); });
+    say(`foto contoh diunggah dalam ${ms(t0)}`);
+    await buildIndex();
+  } catch (e) {
+    say('galat unggah: ' + e.message);
+  }
+  $('potret').disabled = false;
+}
+
+async function main() {
+  if (!api || !s) return say('Isi #api=…&s=… di alamat halaman.');
+  let t0 = performance.now();
+  try {
+    video.srcObject = await navigator.mediaDevices.getUserMedia({ video: { facingMode: 'user', width: 1280, height: 960 }, audio: false });
+    await video.play();
+    say(`kamera: menyala ${video.videoWidth}×${video.videoHeight} dalam ${ms(t0)}`);
+  } catch (e) {
+    $('ajakan').textContent = 'Kamera tidak bisa dibuka';
+    return say(`kamera: GAGAL (${e.name}: ${e.message})`);
+  }
+  t0 = performance.now();
+  await Promise.all([
+    faceapi.nets.tinyFaceDetector.loadFromUri(MODEL),
+    faceapi.nets.ssdMobilenetv1.loadFromUri(MODEL),
+    faceapi.nets.faceLandmark68Net.loadFromUri(MODEL),
+    faceapi.nets.faceRecognitionNet.loadFromUri(MODEL),
+  ]);
+  say(`model wajah dimuat dalam ${ms(t0)} (backend ${faceapi.tf.getBackend()})`);
+  pantau();
+  $('ok').onclick = cari;
+  $('potret').onclick = potret;
+  $('potret').disabled = false;
+  await buildIndex();
+}
+
+main().catch((e) => say('Galat: ' + e.message));
+</script>
+</body>
+</html>
