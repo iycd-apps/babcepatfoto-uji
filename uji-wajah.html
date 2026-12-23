@@ -48,6 +48,7 @@ const log = [];
 const say = (line) => { log.push(line); $('stat').textContent = log.join('\n'); };
 const ms = (t0) => Math.round(performance.now() - t0) + ' ms';
 let index = []; // { id, name, src, faces: [Float32Array] }
+let menyusun = false; // indeks sedang dibangun: pencarian ditahan agar hasil tidak kosong palsu
 
 async function call(params) {
   const r = await fetch(api + '?' + new URLSearchParams({ s, ...params }));
@@ -61,12 +62,23 @@ function loadImg(src) {
 }
 
 async function buildIndex() {
+  menyusun = true;
+  try {
+    await susun();
+  } finally {
+    menyusun = false;
+  }
+}
+
+async function susun() {
   const t0 = performance.now();
   const { photos } = await call({ a: 'daftar' });
   const known = new Set(index.map((p) => p.id));
-  const baru = photos.filter((p) => !known.has(p.id));
-  for (let i = 0; i < baru.length; i += 12) {
-    const batch = baru.slice(i, i + 12);
+  // UJI*.jpg berisi derau acak dari uji beban (bukan foto orang); dilewati agar indeks di iPad cepat.
+  const baru = photos.filter((p) => !known.has(p.id) && !p.name.startsWith('UJI'));
+  for (let i = 0; i < baru.length; i += 4) {
+    $('ajakan').dataset.indeks = `Menyiapkan foto ${i + 1}–${Math.min(i + 4, baru.length)} dari ${baru.length}…`;
+    const batch = baru.slice(i, i + 4);
     const { thumbs } = await call({ a: 'thumb', ids: batch.map((p) => p.id).join(',') });
     for (const p of batch) {
       // Drive belum membuat thumbnail untuk foto yang baru diunggah: pakai foto penuh.
@@ -76,6 +88,7 @@ async function buildIndex() {
       index.push({ ...p, src, faces: dets.map((d) => d.descriptor) });
     }
   }
+  delete $('ajakan').dataset.indeks;
   const wajah = index.reduce((n, p) => n + p.faces.length, 0);
   say(`indeks: ${index.length} foto, ${wajah} wajah, ${baru.length} foto baru diproses dalam ${ms(t0)}`);
 }
@@ -94,27 +107,37 @@ async function pantau() {
     const geser = terakhir ? Math.hypot(b.x - terakhir.x, b.y - terakhir.y) / b.width : 1;
     if (geser > 0.08) diamSejak = now;
     terakhir = b;
-    $('ok').disabled = false;
-    $('ajakan').textContent = now - diamSejak > 1000 ? 'Wajah terlihat. Tekan OK untuk mencari foto Anda' : 'Tahan sebentar…';
+    $('ok').disabled = menyusun;
+    const ajak = now - diamSejak > 1000;
+    if (ajak && !pantau.sudah) {
+      pantau.sudah = true;
+      say(`ajakan pertama muncul ${ms(mulai)} setelah kamera menyala`);
+    }
+    $('ajakan').textContent = menyusun
+      ? $('ajakan').dataset.indeks || 'Menyiapkan foto…'
+      : ajak ? 'Wajah terlihat. Tekan OK untuk mencari foto Anda' : 'Tahan sebentar…';
   }
   setTimeout(pantau, 150);
 }
 
 async function cari() {
+  if (menyusun) return say('cari: foto masih disiapkan, tunggu sebentar');
   const t0 = performance.now();
   const d = await faceapi.detectSingleFace(video).withFaceLandmarks().withFaceDescriptor();
   if (!d) return say('cari: wajah tidak terbaca, coba lagi');
-  const cocok = index
-    .map((p) => ({ p, jarak: Math.min(...p.faces.map((f) => faceapi.euclideanDistance(f, d.descriptor)), 9) }))
-    .filter((x) => x.jarak < BATAS)
+  const urut = index
+    .filter((p) => p.faces.length)
+    .map((p) => ({ p, jarak: Math.min(...p.faces.map((f) => faceapi.euclideanDistance(f, d.descriptor))) }))
     .sort((a, b) => a.jarak - b.jarak);
-  say(`cari: ${cocok.length} foto cocok dari ${index.length}, ${ms(t0)}`);
-  $('hasil').replaceChildren(...cocok.map(({ p, jarak }) => {
+  const cocok = urut.filter((x) => x.jarak < BATAS);
+  say(`cari: ${cocok.length} foto cocok (batas ${BATAS}) dari ${index.length}, ${ms(t0)}; terdekat: ${urut.slice(0, 5).map((x) => x.jarak.toFixed(2)).join(', ') || 'tidak ada foto berwajah'}`);
+  // Uji: tampilkan 5 terdekat walau di atas batas, agar terlihat seberapa jauh dari cocok.
+  $('hasil').replaceChildren(...urut.slice(0, 5).map(({ p, jarak }) => {
     const fig = document.createElement('figure');
     const img = document.createElement('img');
     img.src = p.src; img.alt = p.name;
     const cap = document.createElement('figcaption');
-    cap.textContent = `${p.name} · ${jarak.toFixed(2)}`;
+    cap.textContent = `${jarak < BATAS ? 'COCOK' : 'tidak'} · ${jarak.toFixed(2)}`;
     fig.append(img, cap);
     return fig;
   }));
@@ -141,9 +164,11 @@ async function potret() {
   $('potret').disabled = false;
 }
 
+let mulai = 0;
 async function main() {
   if (!api || !s) return say('Isi #api=…&s=… di alamat halaman.');
   let t0 = performance.now();
+  mulai = t0;
   try {
     video.srcObject = await navigator.mediaDevices.getUserMedia({ video: { facingMode: 'user', width: 1280, height: 960 }, audio: false });
     await video.play();
