@@ -9,7 +9,17 @@
   html, body { margin: 0; height: 100%; background: #0e0f11; color: #f2f2f2; font: 16px/1.4 system-ui, -apple-system, sans-serif; }
   section { display: flex; flex-direction: column; height: 100vh; height: 100dvh; }
   [hidden] { display: none !important; }
-  #video { flex: 1; min-height: 0; width: 100%; object-fit: cover; transform: scaleX(-1); background: #000; }
+  .kam { flex: 1; min-height: 0; position: relative; overflow: hidden; background: #000; }
+  #video { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; transform: scaleX(-1); }
+  /* Kotak sudut ala CCTV: delapan garis dari gradien, tanpa elemen tambahan. */
+  #kotak { position: absolute; pointer-events: none; opacity: 0; transition: left .2s, top .2s, width .2s, height .2s, opacity .3s;
+    --c: #4fd1b5; --p: 34px; --t: 4px;
+    background:
+      linear-gradient(var(--c), var(--c)) left top / var(--p) var(--t), linear-gradient(var(--c), var(--c)) left top / var(--t) var(--p),
+      linear-gradient(var(--c), var(--c)) right top / var(--p) var(--t), linear-gradient(var(--c), var(--c)) right top / var(--t) var(--p),
+      linear-gradient(var(--c), var(--c)) left bottom / var(--p) var(--t), linear-gradient(var(--c), var(--c)) left bottom / var(--t) var(--p),
+      linear-gradient(var(--c), var(--c)) right bottom / var(--p) var(--t), linear-gradient(var(--c), var(--c)) right bottom / var(--t) var(--p);
+    background-repeat: no-repeat; }
   .panel, .bawah { display: flex; align-items: center; justify-content: center; gap: 20px; padding: 16px 20px 24px; flex-wrap: wrap; text-align: center; }
   .panel > div { max-width: 520px; }
   h1 { margin: 0 0 6px; font-size: 22px; }
@@ -33,7 +43,7 @@
 </head>
 <body>
 <section id="kamera">
-  <video id="video" playsinline muted autoplay></video>
+  <div class="kam" id="kam"><video id="video" playsinline muted autoplay></video><div id="kotak"></div></div>
   <div class="panel">
     <div>
       <h1>Cari foto dengan wajah</h1>
@@ -59,7 +69,7 @@
 <script src="https://cdn.jsdelivr.net/npm/@vladmandic/face-api@1.7.15/dist/face-api.js"></script>
 <script src="https://cdn.jsdelivr.net/npm/qrcode-generator@2.0.4/dist/qrcode.js"></script>
 <script>
-// Fitur opsional fase 1 (PRD 1.4). Dibuka dari galeri Apps Script: #api=<alamat /exec>&f=<id folder acara>.
+// Fitur cari wajah (PRD 1.7, tombol selalu tampil di galeri). Dibuka dari galeri Apps Script: #api=<alamat /exec>&f=<id folder acara>.
 // Halaman Apps Script tidak boleh memakai kamera (iframe Google), jadi halaman ini ada di GitHub Pages.
 const P = new URLSearchParams(location.hash.slice(1));
 const F = P.get('f') || '';
@@ -191,12 +201,33 @@ function selesai() {
   siap();
 }
 
+// ---------- kotak pelacak di kamera ----------
+// Badan diperkirakan dari wajah: 3x lebar wajah, dari sedikit di atas kepala sampai tepi bawah layar.
+function kotak(box) {
+  const el = $('kotak'), kam = $('kam');
+  if (!box || !video.videoWidth) { el.style.opacity = 0; return; }
+  const cw = kam.clientWidth, ch = kam.clientHeight;
+  const k = Math.max(cw / video.videoWidth, ch / video.videoHeight); // object-fit: cover
+  const ox = (cw - video.videoWidth * k) / 2, oy = (ch - video.videoHeight * k) / 2;
+  const fx = cw - (ox + (box.x + box.width) * k), fy = oy + box.y * k, fw = box.width * k, fh = box.height * k; // dicerminkan
+  const w = Math.min(cw, fw * 3), x = Math.max(0, Math.min(cw - w, fx + fw / 2 - w / 2)), y = Math.max(0, fy - fh * 0.6);
+  Object.assign(el.style, { left: x + 'px', top: y + 'px', width: w + 'px', height: (ch - 8 - y) + 'px', opacity: 1 });
+}
+
+async function lacak() {
+  if (!$('kamera').hidden && video.readyState >= 2) {
+    const d = await faceapi.detectSingleFace(video).catch(() => null);
+    kotak(d && d.box);
+  }
+  setTimeout(lacak, 250);
+}
+
 // ---------- mulai ----------
 async function main() {
   if (!/^https:\/\/script\.google\.com\/macros\/s\/[\w-]+\/exec$/.test(API) || !/^[\w-]{10,100}$/.test(F)) {
     return status('Alamat tidak lengkap. Buka halaman ini dari galeri acara.');
   }
-  $('kembali').href = API + '?f=' + encodeURIComponent(F) + '&wajah=1';
+  $('kembali').href = API + '?f=' + encodeURIComponent(F);
   try {
     video.srcObject = await navigator.mediaDevices.getUserMedia({ video: { facingMode: 'user', width: 1280, height: 960 }, audio: false });
   } catch (e) {
@@ -210,6 +241,7 @@ async function main() {
     muatIndeks(),
   ]);
   modelSiap = true;
+  lacak();
   perbarui();
   setInterval(perbarui, 20000);
 }
