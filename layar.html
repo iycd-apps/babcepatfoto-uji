@@ -7,7 +7,7 @@
 <title>Galeri babCepatFoto</title>
 <style>
   * { box-sizing: border-box; }
-  html, body { margin: 0; height: 100%; background: #0e0f11; color: #f2f2f2; font: 16px/1.4 system-ui, -apple-system, sans-serif; }
+  html, body { margin: 0; height: 100%; background: #0e0f11; color: #f2f2f2; font: 16px/1.4 system-ui, -apple-system, sans-serif; -webkit-text-size-adjust: 100%; text-size-adjust: 100%; }
   section { position: relative; overflow: hidden; display: flex; flex-direction: column; height: 100vh; height: 100dvh; background: #000; }
   [hidden] { display: none !important; }
   /* Latar: foto yang sedang tampil diburamkan, seperti foto.html. */
@@ -21,8 +21,9 @@
   /* ---------- galeri layar acara ---------- */
   .panggung { flex: 1; min-height: 0; position: relative; display: flex; flex-direction: column; }
   .foto { flex: 1; min-height: 0; position: relative; }
-  .qrkotak { z-index: 1; align-self: center; margin: 14px 0 6px; background: #fff; border-radius: 14px; padding: 10px 10px 6px; text-align: center; color: #111; font-size: 13px; font-weight: 600; box-shadow: 0 4px 20px rgba(0,0,0,.4); }
-  #gqr { width: min(26vh, 28vw, 220px); height: min(26vh, 28vw, 220px); margin-bottom: 4px; }
+  /* Lebar kotak mengikuti QR (min-content), jadi tetap persegi; teks kecil turun baris bila perlu. */
+  .qrkotak { z-index: 1; align-self: center; width: min-content; line-height: 1.2; margin: 14px 0 6px; background: #fff; border-radius: 14px; padding: 10px 10px 6px; text-align: center; color: #111; font-size: 13px; font-weight: 600; box-shadow: 0 4px 20px rgba(0,0,0,.4); }
+  #gqr { width: min(26vh, 28vw, 220px); height: min(26vh, 28vw, 220px); margin: 0 auto 6px; }
   #gqr svg { width: 100%; height: 100%; display: block; }
   /* QR di tengah bawah foto. Layar mendatar: QR lebih kecil dan hanya menumpuk tepi bawah foto sedikit,
      nama acara dan tombol wajah mengambang di atas latar buram agar foto tetap besar. */
