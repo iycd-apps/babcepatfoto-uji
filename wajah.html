@@ -46,10 +46,13 @@
   button, .tombol { display: inline-block; border: 0; border-radius: 12px; padding: 14px 26px; font: 600 18px system-ui, sans-serif; background: #4fd1b5; color: #0e0f11; text-decoration: none; cursor: pointer; margin: 6px; }
   button:disabled { opacity: .4; }
   .kedua { background: #2a2d33; color: #f2f2f2; }
-  #rel { flex: 1; display: flex; overflow-x: auto; scroll-snap-type: x mandatory; scrollbar-width: none; }
+  .pg { flex: 1; min-height: 0; position: relative; }
+  #rel { position: absolute; inset: 0; display: flex; overflow-x: auto; scroll-snap-type: x mandatory; scrollbar-width: none; }
   #rel::-webkit-scrollbar { display: none; }
   .s { flex: 0 0 100%; scroll-snap-align: center; scroll-snap-stop: always; display: flex; align-items: center; justify-content: center; padding: 12px; }
   .s img { max-width: 100%; max-height: 100%; object-fit: contain; border-radius: 6px; }
+  #hasil .panah { position: absolute; top: 50%; transform: translateY(-50%); width: 56px; height: 110px; margin: 0; padding: 0; border: 0; background: none; color: rgba(255,255,255,.8); font: 300 84px/1 system-ui, sans-serif; text-shadow: 0 2px 8px rgba(0,0,0,.6); }
+  #kiri { left: 4px; } #kanan { right: 4px; }
   #qr { width: 200px; height: 200px; background: #fff; border-radius: 12px; padding: 8px; }
   #qr svg { width: 100%; height: 100%; display: block; }
   @media (orientation: landscape) and (min-width: 700px) {
@@ -73,14 +76,18 @@
   </div>
 </section>
 <section id="hasil" hidden>
-  <div id="rel"></div>
+  <div class="pg">
+    <div id="rel"></div>
+    <button class="panah" id="kiri" aria-label="Foto sebelumnya">‹</button>
+    <button class="panah" id="kanan" aria-label="Foto berikutnya">›</button>
+  </div>
   <div class="bawah">
     <div id="qr"></div>
     <div>
       <h1 id="jumlah"></h1>
       <p id="info"></p>
       <p>Pindai QR untuk mengunduh foto ini.<br>Geser untuk melihat foto lain.</p>
-      <button id="selesai">Selesai</button>
+      <a id="unduh" class="tombol">⬇ Unduh</a><button id="selesai" class="kedua">Selesai</button>
     </div>
   </div>
 </section>
@@ -95,11 +102,12 @@ let API = P.get('api') || '';
 if (API.startsWith('https%3A')) API = decodeURIComponent(API); // HtmlService meng-encode isi href sekali lagi
 const MODEL = 'https://cdn.jsdelivr.net/npm/@vladmandic/face-api@1.7.15/model/';
 const BATAS = 0.5; // jarak deskriptor, dari uji 23 Des 2026: orang sama 0,22–0,32, orang lain 0,69
-const DIAM = 60000;
-const KECIL = new faceapi.TinyFaceDetectorOptions({ inputSize: 224 }); // pelacak kotak: cepat, tidak menghambat indeks // hasil ditutup otomatis bila tidak disentuh, agar tamu berikutnya tidak melihatnya
+const DIAM = 60000; // hasil ditutup otomatis bila tidak disentuh, agar tamu berikutnya tidak melihatnya
 const $ = (id) => document.getElementById(id);
 const video = $('video'), rel = $('rel');
 const index = new Map(); // id foto -> [Float32Array]; disimpan di IndexedDB perangkat ini
+const ios = /iP(hone|ad|od)/.test(navigator.userAgent) || (/Macintosh/.test(navigator.userAgent) && navigator.maxTouchPoints > 1);
+let berkas = null; // iOS: berkas foto yang sedang tampil, diambil lebih dulu karena navigator.share harus dipanggil langsung saat diketuk
 let daftar = [], modelSiap = false, sibuk = false, hasil = [], idx = 0, sentuh = 0;
 
 const status = (t) => { $('status').textContent = t; };
@@ -262,7 +270,27 @@ function qr() {
   $('qr').innerHTML = q.createSvgTag({ cellSize: 4, margin: 0, scalable: true });
   $('jumlah').textContent = `${hasil.length} foto ditemukan`;
   $('info').textContent = `Foto ${idx + 1} dari ${hasil.length}`;
+  $('kiri').hidden = idx === 0;
+  $('kanan').hidden = idx >= hasil.length - 1;
+  // Unduh sama seperti foto.html: link unduhan langsung Drive, iOS lewat lembar bagikan.
+  const id = hasil[idx];
+  $('unduh').href = 'https://drive.usercontent.google.com/download?id=' + id + '&export=download';
+  berkas = null;
+  if (ios && navigator.canShare) {
+    fetch('https://lh3.googleusercontent.com/d/' + id + '=s0').then((r) => (r.ok ? r.blob() : Promise.reject())).then((b) => {
+      const f = new File([b], 'foto-' + id.slice(-6) + '.jpg', { type: 'image/jpeg' });
+      if (hasil[idx] === id && navigator.canShare({ files: [f] })) berkas = f;
+    }).catch(() => {});
+  }
 }
+
+$('unduh').onclick = (e) => {
+  if (berkas) { e.preventDefault(); navigator.share({ files: [berkas] }).catch(() => {}); }
+  else if (ios) { e.preventDefault(); $('info').textContent = 'Foto sedang disiapkan, ketuk Unduh lagi sebentar lagi.'; }
+};
+const geser = (d) => rel.scrollTo({ left: (idx + d) * rel.clientWidth, behavior: 'smooth' });
+$('kiri').onclick = () => geser(-1);
+$('kanan').onclick = () => geser(1);
 
 function selesai() {
   hasil = [];
@@ -292,7 +320,7 @@ function kotak(box) {
 async function lacak() {
   if (!$('kamera').hidden && video.readyState >= 2) {
     let d = null;
-    try { d = await faceapi.detectSingleFace(video, KECIL); } catch {} // tugas face-api bukan Promise biasa, tidak punya .catch
+    try { d = await faceapi.detectSingleFace(video); } catch {} // tugas face-api bukan Promise biasa, tidak punya .catch
     kotak(d && d.box);
   }
   setTimeout(lacak, 250);
@@ -309,7 +337,6 @@ async function main() {
     faceapi.nets.ssdMobilenetv1.loadFromUri(MODEL),
     faceapi.nets.faceLandmark68Net.loadFromUri(MODEL),
     faceapi.nets.faceRecognitionNet.loadFromUri(MODEL),
-    faceapi.nets.tinyFaceDetector.loadFromUri(MODEL),
     muatIndeks(),
   ]);
   try {
