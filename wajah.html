@@ -26,7 +26,20 @@
   #kamera .panel { position: absolute; left: 0; right: 0; bottom: 0; padding: 60px 20px 28px; background: linear-gradient(transparent, rgba(0,0,0,.8)); }
   #kamera .panel button { min-width: 260px; padding: 18px 40px; font-size: 22px; box-shadow: 0 4px 18px rgba(0,0,0,.4); }
   #kamera .panel p { color: #e6e8eb; text-shadow: 0 1px 4px rgba(0,0,0,.8); }
-  .tombol.teks { background: none; color: #f2f2f2; font-weight: 600; text-shadow: 0 1px 4px rgba(0,0,0,.8); }
+  /* Kembali: tanda silang di kiri atas. */
+  #kembali { position: absolute; z-index: 2; top: max(14px, env(safe-area-inset-top)); left: 14px; width: 48px; height: 48px; border-radius: 50%;
+    background: rgba(0,0,0,.45); color: #fff; font: 300 34px/46px system-ui, sans-serif; text-align: center; text-decoration: none; }
+  /* Tombol cari ala Face ID: 60 garis melingkar + wajah; saat memindai garis berdenyut berputar. */
+  #kamera #cari { position: relative; width: 140px; height: 140px; min-width: 0; padding: 0; margin: 4px auto; border-radius: 50%; background: none; box-shadow: none; }
+  #cari:disabled:not(.pindai) { opacity: .4; }
+  #cari:disabled { opacity: 1; }
+  #cari svg { position: absolute; left: 24%; top: 24%; width: 52%; height: 52%; }
+  #cari i { position: absolute; left: 50%; top: 0; width: 3px; height: 50%; margin-left: -1.5px; transform-origin: 50% 100%; transform: rotate(calc(var(--i) * 6deg)); }
+  #cari i::before { content: ''; position: absolute; left: 0; top: 6px; width: 3px; height: 9px; border-radius: 2px; background: #fff; }
+  #cari.pindai i::before { animation: denyut 1s calc(var(--i) * 1s / 60 - 1s) linear infinite; }
+  @keyframes denyut { 0%, 60%, 100% { top: 6px; height: 9px; } 20% { top: 0; height: 22px; } }
+  /* Jaring titik wajah saat memindai. */
+  #jaring { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; opacity: 0; transition: opacity .4s; }
   h1 { margin: 0 0 6px; font-size: 22px; }
   p { margin: 4px 0; color: #a8adb5; }
   .kecil { font-size: 13px; }
@@ -48,13 +61,14 @@
 </head>
 <body>
 <section id="kamera">
-  <div class="kam" id="kam"><video id="video" playsinline muted autoplay></video><div id="kotak"></div></div>
+  <div class="kam" id="kam"><video id="video" playsinline muted autoplay></video><div id="kotak"></div><canvas id="jaring"></canvas></div>
+  <a id="kembali" aria-label="Kembali ke galeri">×</a>
   <div class="panel">
     <div>
       <p id="status">Menyiapkan…</p>
-      <button id="cari" disabled>Cari foto saya</button><br>
-      <a id="kembali" class="tombol teks">Kembali ke galeri</a>
-      <p class="kecil">Hadap ke kamera, lalu tekan Cari. Wajah Anda hanya dipakai untuk mencari dan tidak disimpan.</p>
+      <button id="cari" disabled aria-label="Cari foto saya"><svg viewBox="0 0 100 100" fill="none" stroke="#fff" stroke-width="4" stroke-linecap="round"><circle cx="50" cy="50" r="46"/><path d="M35 38v8M65 38v8M52 38v18h-5M34 66q16 12 32 0"/></svg></button>
+      <p class="kecil" id="siap"></p>
+      <p class="kecil">Hadap ke kamera, lalu tekan tombol wajah. Wajah Anda hanya dipakai untuk mencari dan tidak disimpan.</p>
     </div>
   </div>
 </section>
@@ -81,7 +95,8 @@ let API = P.get('api') || '';
 if (API.startsWith('https%3A')) API = decodeURIComponent(API); // HtmlService meng-encode isi href sekali lagi
 const MODEL = 'https://cdn.jsdelivr.net/npm/@vladmandic/face-api@1.7.15/model/';
 const BATAS = 0.5; // jarak deskriptor, dari uji 23 Des 2026: orang sama 0,22–0,32, orang lain 0,69
-const DIAM = 60000; // hasil ditutup otomatis bila tidak disentuh, agar tamu berikutnya tidak melihatnya
+const DIAM = 60000;
+const KECIL = new faceapi.TinyFaceDetectorOptions({ inputSize: 224 }); // pelacak kotak: cepat, tidak menghambat indeks // hasil ditutup otomatis bila tidak disentuh, agar tamu berikutnya tidak melihatnya
 const $ = (id) => document.getElementById(id);
 const video = $('video'), rel = $('rel');
 const index = new Map(); // id foto -> [Float32Array]; disimpan di IndexedDB perangkat ini
@@ -118,10 +133,11 @@ function gambar(id, w) {
   });
 }
 
+// Tombol aktif begitu ada satu foto terindeks; sisanya diperiksa di belakang dan ikut dicari begitu selesai.
 function siap() {
   const n = daftar.filter((id) => index.has(id)).length;
-  status(daftar.length ? `${n} dari ${daftar.length} foto siap dicari.` : 'Belum ada foto di acara ini.');
-  $('cari').disabled = !modelSiap || !n;
+  $('siap').textContent = daftar.length ? `${n} dari ${daftar.length} foto siap dicari${n < daftar.length ? '…' : '.'}` : 'Belum ada foto di acara ini.';
+  if (!$('cari').classList.contains('pindai')) $('cari').disabled = !modelSiap || !n;
 }
 
 async function perbarui() {
@@ -132,15 +148,16 @@ async function perbarui() {
     if (!j.ok) throw new Error(j.pesan);
     daftar = j.foto.map((x) => x.id);
     const baru = daftar.filter((id) => !index.has(id));
+    siap();
     for (let k = 0; k < baru.length; k++) {
       if (!$('hasil').hidden) break; // jangan berebut tenaga saat tamu melihat hasil
-      status(`Memeriksa wajah di foto ${k + 1} dari ${baru.length}…`);
       let img;
       try { img = await gambar(baru[k], 1200); } catch { continue; } // thumbnail Drive belum siap: dicoba lagi nanti
       const dets = await faceapi.detectAllFaces(img).withFaceLandmarks().withFaceDescriptors();
       const faces = dets.map((d) => d.descriptor);
       index.set(baru[k], faces);
       await simpan(baru[k], faces);
+      siap();
     }
     siap();
   } catch (e) {
@@ -155,19 +172,69 @@ function cocokkan(desc) {
   return daftar.filter((id) => (index.get(id) || []).some((f) => faceapi.euclideanDistance(f, desc) < BATAS));
 }
 
+// Segitiga Delaunay (Bowyer–Watson); cukup cepat untuk ~100 titik.
+function segitiga(p) {
+  const n = p.length, B = 1e5, P = [...p, [-B, -B], [3 * B, -B], [-B, 3 * B]];
+  const dalam = ([a, b, c], x, y) => {
+    const [ax, ay] = P[a], [bx, by] = P[b], [cx, cy] = P[c], A = ax * ax + ay * ay, Bb = bx * bx + by * by, C = cx * cx + cy * cy;
+    const d = 2 * (ax * (by - cy) + bx * (cy - ay) + cx * (ay - by));
+    const ux = (A * (by - cy) + Bb * (cy - ay) + C * (ay - by)) / d, uy = (A * (cx - bx) + Bb * (ax - cx) + C * (bx - ax)) / d;
+    return (x - ux) ** 2 + (y - uy) ** 2 < (ax - ux) ** 2 + (ay - uy) ** 2;
+  };
+  let T = [[n, n + 1, n + 2]];
+  for (let i = 0; i < n; i++) {
+    const buruk = T.filter((t) => dalam(t, p[i][0], p[i][1])), tepi = [];
+    T = T.filter((t) => !buruk.includes(t));
+    for (const t of buruk) for (const e of [[t[0], t[1]], [t[1], t[2]], [t[2], t[0]]]) {
+      const k = tepi.findIndex((f) => (f[0] === e[0] && f[1] === e[1]) || (f[0] === e[1] && f[1] === e[0]));
+      if (k >= 0) tepi.splice(k, 1); else tepi.push(e);
+    }
+    for (const [a, b] of tepi) T.push([a, b, i]);
+  }
+  return T.filter((t) => t.every((v) => v < n));
+}
+
+// Jaring wajah: 68 titik face-api + titik dahi (rahang dicerminkan ke atas mata) + titik pipi, lalu disegitigakan.
+function jaring(pts) {
+  const c = $('jaring'), g = c.getContext('2d'), s = skala(), r = devicePixelRatio || 1;
+  c.width = s.cw * r; c.height = s.ch * r;
+  g.scale(r, r);
+  const p = pts.map((q) => [s.cw - (s.ox + q.x * s.k), s.oy + q.y * s.k]); // dicerminkan seperti video
+  const mataY = p.slice(36, 48).reduce((t, q) => t + q[1], 0) / 12, hidung = p[30];
+  for (let j = 0; j <= 16; j++) p.push([p[j][0], mataY - (p[j][1] - mataY) * 0.6]);
+  for (let j = 1; j <= 15; j++) p.push([(p[j][0] + hidung[0]) / 2, (p[j][1] + hidung[1]) / 2]);
+  for (let j = 2; j <= 14; j += 2) p.push([p[j][0] * 0.85 + hidung[0] * 0.15, mataY - (p[j][1] - mataY) * 0.3]);
+  g.strokeStyle = 'rgba(255,255,255,.55)'; g.fillStyle = '#fff'; g.lineWidth = 1;
+  g.beginPath();
+  for (const [a, b, d] of segitiga(p)) { g.moveTo(...p[a]); g.lineTo(...p[b]); g.lineTo(...p[d]); g.closePath(); }
+  g.stroke();
+  for (const a of p) { g.beginPath(); g.arc(a[0], a[1], 2.5, 0, 7); g.fill(); }
+  c.style.opacity = 1;
+}
+
+const jeda = (ms) => new Promise((ok) => setTimeout(ok, ms));
+
 async function cari() {
-  $('cari').disabled = true;
-  status('Mencari…');
+  const b = $('cari');
+  b.disabled = true;
+  b.classList.add('pindai');
+  status('Memindai wajah…');
   try {
-    const dets = await faceapi.detectAllFaces(video).withFaceLandmarks().withFaceDescriptors();
+    // Deteksi berjalan bersamaan dengan denyut lingkaran; minimal 600 ms agar efeknya terlihat.
+    const [dets] = await Promise.all([faceapi.detectAllFaces(video).withFaceLandmarks().withFaceDescriptors(), jeda(600)]);
     if (!dets.length) return status('Wajah belum terlihat. Hadap ke kamera, lalu coba lagi.');
     // Wajah terbesar = orang yang paling dekat ke layar (K-3).
     const d = dets.reduce((a, b) => (b.detection.box.area > a.detection.box.area ? b : a));
+    jaring(d.landmarks.positions);
+    status('Mencari foto…');
+    await jeda(1200);
     hasil = cocokkan(d.descriptor);
     if (!hasil.length) return status('Belum ada foto yang cocok. Foto baru terus masuk, coba lagi nanti.');
     tampilHasil();
   } finally {
-    $('cari').disabled = !modelSiap;
+    b.classList.remove('pindai');
+    $('jaring').style.opacity = 0;
+    b.disabled = !modelSiap;
   }
 }
 
@@ -207,12 +274,16 @@ function selesai() {
 
 // ---------- kotak pelacak di kamera ----------
 // Badan diperkirakan dari wajah: 3x lebar wajah, dari sedikit di atas kepala sampai tepi bawah layar.
-function kotak(box) {
-  const el = $('kotak'), kam = $('kam');
-  if (!box || !video.videoWidth) { el.style.opacity = 0; return; }
-  const cw = kam.clientWidth, ch = kam.clientHeight;
+function skala() {
+  const cw = $('kam').clientWidth, ch = $('kam').clientHeight;
   const k = Math.max(cw / video.videoWidth, ch / video.videoHeight); // object-fit: cover
-  const ox = (cw - video.videoWidth * k) / 2, oy = (ch - video.videoHeight * k) / 2;
+  return { cw, ch, k, ox: (cw - video.videoWidth * k) / 2, oy: (ch - video.videoHeight * k) / 2 };
+}
+
+function kotak(box) {
+  const el = $('kotak');
+  if (!box || !video.videoWidth || $('cari').classList.contains('pindai')) { el.style.opacity = 0; return; }
+  const { cw, ch, k, ox, oy } = skala();
   const fx = cw - (ox + (box.x + box.width) * k), fy = oy + box.y * k, fw = box.width * k, fh = box.height * k; // dicerminkan
   const w = Math.min(cw, fw * 3), x = Math.max(0, Math.min(cw - w, fx + fw / 2 - w / 2)), y = Math.max(0, fy - fh * 0.6);
   Object.assign(el.style, { left: x + 'px', top: y + 'px', width: w + 'px', height: (ch - 8 - y) + 'px', opacity: 1 });
@@ -221,7 +292,7 @@ function kotak(box) {
 async function lacak() {
   if (!$('kamera').hidden && video.readyState >= 2) {
     let d = null;
-    try { d = await faceapi.detectSingleFace(video); } catch {} // tugas face-api bukan Promise biasa, tidak punya .catch
+    try { d = await faceapi.detectSingleFace(video, KECIL); } catch {} // tugas face-api bukan Promise biasa, tidak punya .catch
     kotak(d && d.box);
   }
   setTimeout(lacak, 250);
@@ -243,14 +314,19 @@ async function main() {
     faceapi.nets.ssdMobilenetv1.loadFromUri(MODEL),
     faceapi.nets.faceLandmark68Net.loadFromUri(MODEL),
     faceapi.nets.faceRecognitionNet.loadFromUri(MODEL),
+    faceapi.nets.tinyFaceDetector.loadFromUri(MODEL),
     muatIndeks(),
   ]);
+  // Pemanasan: inferensi pertama lambat (menyusun shader), jadi jalankan sekali sebelum tombol aktif.
+  try { await faceapi.detectAllFaces(video).withFaceLandmarks().withFaceDescriptors(); } catch {}
+  status('');
   modelSiap = true;
   lacak();
   perbarui();
   setInterval(perbarui, 20000);
 }
 
+for (let i = 0; i < 60; i++) { const t = document.createElement('i'); t.style.setProperty('--i', i); $('cari').appendChild(t); }
 $('cari').onclick = cari;
 $('selesai').onclick = selesai;
 rel.addEventListener('scroll', () => {
