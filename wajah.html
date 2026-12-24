@@ -304,23 +304,25 @@ async function main() {
     return status('Alamat tidak lengkap. Buka halaman ini dari galeri acara.');
   }
   $('kembali').href = API + '?f=' + encodeURIComponent(F);
-  try {
-    video.srcObject = await navigator.mediaDevices.getUserMedia({ video: { facingMode: 'user', width: 1280, height: 960 }, audio: false });
-  } catch (e) {
-    return status('Kamera tidak bisa dibuka: ' + e.message);
-  }
-  status('Memuat model wajah…');
-  await Promise.all([
+  // Model diunduh bersamaan dengan izin kamera, tidak menunggu kamera dulu.
+  const model = Promise.all([
     faceapi.nets.ssdMobilenetv1.loadFromUri(MODEL),
     faceapi.nets.faceLandmark68Net.loadFromUri(MODEL),
     faceapi.nets.faceRecognitionNet.loadFromUri(MODEL),
     faceapi.nets.tinyFaceDetector.loadFromUri(MODEL),
     muatIndeks(),
   ]);
-  // Pemanasan: inferensi pertama lambat (menyusun shader), jadi jalankan sekali sebelum tombol aktif.
-  try { await faceapi.detectAllFaces(video).withFaceLandmarks().withFaceDescriptors(); } catch {}
+  try {
+    video.srcObject = await navigator.mediaDevices.getUserMedia({ video: { facingMode: 'user', width: 1280, height: 960 }, audio: false });
+  } catch (e) {
+    return status('Kamera tidak bisa dibuka: ' + e.message);
+  }
+  status('Memuat model wajah…');
+  await model;
   status('');
   modelSiap = true;
+  // Pemanasan di belakang (inferensi pertama menyusun shader); tombol tidak menunggunya.
+  (async () => { try { await faceapi.detectAllFaces(video).withFaceLandmarks().withFaceDescriptors(); } catch {} })();
   lacak();
   perbarui();
   setInterval(perbarui, 20000);
@@ -328,6 +330,8 @@ async function main() {
 
 for (let i = 0; i < 60; i++) { const t = document.createElement('i'); t.style.setProperty('--i', i); $('cari').appendChild(t); }
 $('cari').onclick = cari;
+// Kembali dengan tombol mundur peramban: halaman galeri dipulihkan dari cache, tidak dimuat ulang dari Apps Script.
+$('kembali').onclick = (e) => { if (document.referrer && history.length > 1) { e.preventDefault(); history.back(); } };
 $('selesai').onclick = selesai;
 rel.addEventListener('scroll', () => {
   const i = Math.min(hasil.length - 1, Math.max(0, Math.round(rel.scrollLeft / rel.clientWidth)));
