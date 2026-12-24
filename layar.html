@@ -8,24 +8,31 @@
 <style>
   * { box-sizing: border-box; }
   html, body { margin: 0; height: 100%; background: #0e0f11; color: #f2f2f2; font: 16px/1.4 system-ui, -apple-system, sans-serif; }
-  section { position: relative; display: flex; flex-direction: column; height: 100vh; height: 100dvh; }
+  section { position: relative; overflow: hidden; display: flex; flex-direction: column; height: 100vh; height: 100dvh; background: #000; }
   [hidden] { display: none !important; }
+  /* Latar: foto yang sedang tampil diburamkan, seperti foto.html. */
+  section > * { position: relative; }
+  .kabur { position: absolute; inset: -40px; background: center / cover no-repeat; filter: blur(30px) brightness(.45); }
+  /* Kepala: nama acara di kiri, tombol di kanan. */
+  .atas { display: flex; align-items: flex-start; justify-content: space-between; gap: 16px; padding: calc(env(safe-area-inset-top) + 16px) 20px 10px; text-shadow: 0 1px 6px rgba(0,0,0,.6); }
+  .atas b { display: block; font-size: 20px; }
+  .atas span { font-size: 14px; color: #d0d3d8; }
+  .atas.kiri { justify-content: flex-start; align-items: center; }
   /* ---------- galeri layar acara ---------- */
-  #galeri { background: #000; }
-  .panggung { flex: 1; min-height: 0; position: relative; }
-  .qrkotak { position: absolute; left: 24px; bottom: 24px; background: #fff; border-radius: 14px; padding: 10px 10px 6px; text-align: center; color: #111; font-size: 13px; font-weight: 600; box-shadow: 0 4px 20px rgba(0,0,0,.4); }
+  .panggung { flex: 1; min-height: 0; position: relative; display: flex; flex-direction: column; }
+  .foto { flex: 1; min-height: 0; position: relative; }
+  .qrkotak { position: absolute; z-index: 1; left: 24px; bottom: 16px; background: #fff; border-radius: 14px; padding: 10px 10px 6px; text-align: center; color: #111; font-size: 13px; font-weight: 600; box-shadow: 0 4px 20px rgba(0,0,0,.4); }
   #gqr { width: min(26vh, 28vw, 220px); height: min(26vh, 28vw, 220px); margin-bottom: 4px; }
   #gqr svg { width: 100%; height: 100%; display: block; }
-  .atas { position: absolute; top: 16px; right: 20px; text-align: right; text-shadow: 0 1px 6px rgba(0,0,0,.7); }
-  .atas h1 { margin: 0; font-size: 17px; font-weight: 600; opacity: .85; }
-  .atas p { margin: 2px 0 0; font-size: 13px; color: #d0d3d8; }
+  /* Layar tegak: QR di bawah foto, tidak menutupinya. */
+  @media (orientation: portrait) { .qrkotak { position: static; align-self: center; margin: 14px 0 6px; } }
   /* Tombol cari wajah: ikon ala Face ID dengan teks kecil di bawahnya. */
-  #galeri .wajah { display: inline-flex; flex-direction: column; align-items: center; gap: 4px; margin: 10px 0 0; padding: 0; background: none; color: #fff; font: 600 12px system-ui, sans-serif; }
-  .wajah svg { width: 60px; height: 60px; padding: 8px; border-radius: 16px; background: rgba(0,0,0,.45); }
-  #strip { display: flex; gap: 10px; padding: 10px 12px 14px; overflow-x: auto; scrollbar-width: none; }
+  #galeri .wajah { display: flex; flex-direction: column; align-items: center; gap: 6px; margin: 0; padding: 0; background: none; color: #fff; font: 600 14px system-ui, sans-serif; }
+  .wajah svg { width: 64px; height: 64px; filter: drop-shadow(0 1px 4px rgba(0,0,0,.5)); }
+  #strip { display: flex; gap: 10px; padding: 10px 12px calc(env(safe-area-inset-bottom) + 14px); overflow-x: auto; scrollbar-width: none; }
   #strip::-webkit-scrollbar { display: none; }
-  #strip img { flex: 0 0 auto; height: 13vh; max-height: 120px; aspect-ratio: 3 / 2; object-fit: cover; border-radius: 4px; opacity: .55; cursor: pointer; border: 3px solid transparent; }
-  #strip img.aktif { opacity: 1; border-color: #4fd1b5; }
+  #strip img { flex: 0 0 auto; height: 11vh; max-height: 110px; aspect-ratio: 3 / 2; object-fit: cover; border-radius: 8px; opacity: .55; cursor: pointer; border: 3px solid transparent; }
+  #strip img.aktif { opacity: 1; border-color: #fff; }
   .kam { flex: 1; min-height: 0; position: relative; overflow: hidden; background: #000; }
   #video { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; transform: scaleX(-1); }
   /* Kotak sudut ala CCTV: delapan garis dari gradien, tanpa elemen tambahan. */
@@ -62,35 +69,42 @@
   .kecil { font-size: 13px; }
   button, .tombol { display: inline-block; border: 0; border-radius: 12px; padding: 14px 26px; font: 600 18px system-ui, sans-serif; background: #4fd1b5; color: #0e0f11; text-decoration: none; cursor: pointer; margin: 6px; }
   button:disabled { opacity: .4; }
-  .kedua { background: #2a2d33; color: #f2f2f2; }
   .pg { flex: 1; min-height: 0; position: relative; }
   #rel, #grel { position: absolute; inset: 0; display: flex; overflow-x: auto; scroll-snap-type: x mandatory; scrollbar-width: none; }
   #rel::-webkit-scrollbar, #grel::-webkit-scrollbar { display: none; }
-  .s { flex: 0 0 100%; scroll-snap-align: center; scroll-snap-stop: always; display: flex; align-items: center; justify-content: center; padding: 12px; }
-  .s img { max-width: 100%; max-height: 100%; object-fit: contain; border-radius: 6px; }
+  .s { flex: 0 0 100%; scroll-snap-align: center; scroll-snap-stop: always; display: flex; align-items: center; justify-content: center; }
+  .s img { max-width: 100%; max-height: 100%; object-fit: contain; }
   .panah { position: absolute; top: 50%; transform: translateY(-50%); width: 56px; height: 110px; margin: 0; padding: 0; border: 0; background: none; color: rgba(255,255,255,.8); font: 300 84px/1 system-ui, sans-serif; text-shadow: 0 2px 8px rgba(0,0,0,.6); }
   #kiri, #gkiri { left: 4px; } #kanan, #gkanan { right: 4px; }
-  #qr { width: 200px; height: 200px; background: #fff; border-radius: 12px; padding: 8px; }
+  /* ---------- hasil cari ---------- */
+  .bulat { flex: 0 0 auto; width: 48px; height: 48px; margin: 0; padding: 0; border-radius: 50%; background: rgba(255,255,255,.18); color: #fff; font: 300 34px/44px system-ui, sans-serif; }
+  .isi { flex: 1; min-height: 0; display: flex; flex-direction: column; }
+  #hasil .bawah { flex-direction: column; flex-wrap: nowrap; gap: 12px; padding: 14px 20px calc(env(safe-area-inset-bottom) + 22px); }
+  #hasil .bawah p { margin: 0; font-size: 13px; color: #d0d3d8; }
+  #qr { width: min(22vh, 40vw, 200px); height: min(22vh, 40vw, 200px); background: #fff; border-radius: 14px; padding: 10px; }
   #qr svg { width: 100%; height: 100%; display: block; }
+  #unduh { display: flex; align-items: center; justify-content: center; gap: 10px; width: min(100%, 420px); height: 56px; margin: 0; padding: 0; border-radius: 28px; background: #fff; color: #111; font: 700 18px system-ui, sans-serif; text-decoration: none; cursor: pointer; }
   @media (orientation: landscape) and (min-width: 700px) {
-    #kamera, #hasil { flex-direction: row; }
-    .bawah { flex-direction: column; width: 320px; }
+    #kamera, .isi { flex-direction: row; }
+    #hasil .bawah { width: 340px; }
     #qr { width: 240px; height: 240px; }
   }
 </style>
 </head>
 <body>
 <section id="galeri">
+  <div class="kabur" id="gkabur"></div>
+  <div class="atas">
+    <div><b id="gnama">Galeri foto</b><span id="ginfo">Memuat foto…</span></div>
+    <button class="wajah" id="bukaWajah" aria-label="Cari foto dengan wajah"><svg viewBox="0 0 100 100" fill="none" stroke="#fff" stroke-width="5" stroke-linecap="round"><path d="M10 32V20q0-10 10-10h12M68 10h12q10 0 10 10v12M90 68v12q0 10-10 10H68M32 90H20q-10 0-10-10V68"/><circle cx="50" cy="50" r="27"/><path d="M41 43v5M59 43v5M51 43v12h-4M39 59q11 9 22 0"/></svg>cari fotomu</button>
+  </div>
   <div class="panggung">
-    <div id="grel"></div>
-    <button class="panah" id="gkiri" aria-label="Foto sebelumnya">‹</button>
-    <button class="panah" id="gkanan" aria-label="Foto berikutnya">›</button>
-    <div class="qrkotak" id="qrkotak"><div id="gqr"></div>Pindai untuk unduh</div>
-    <div class="atas">
-      <h1 id="gnama"></h1>
-      <p id="ginfo">Memuat foto…</p>
-      <button class="wajah" id="bukaWajah" aria-label="Cari foto dengan wajah"><svg viewBox="0 0 100 100" fill="none" stroke="#fff" stroke-width="6" stroke-linecap="round"><path d="M10 32V20q0-10 10-10h12M68 10h12q10 0 10 10v12M90 68v12q0 10-10 10H68M32 90H20q-10 0-10-10V68"/><circle cx="50" cy="50" r="27"/><path d="M41 43v5M59 43v5M51 43v12h-4M39 59q11 9 22 0"/></svg>Cari wajah</button>
+    <div class="foto">
+      <div id="grel"></div>
+      <button class="panah" id="gkiri" aria-label="Foto sebelumnya">‹</button>
+      <button class="panah" id="gkanan" aria-label="Foto berikutnya">›</button>
     </div>
+    <div class="qrkotak" id="qrkotak"><div id="gqr"></div>Pindai untuk unduh</div>
   </div>
   <div id="strip"></div>
 </section>
@@ -107,18 +121,21 @@
   </div>
 </section>
 <section id="hasil" hidden>
-  <div class="pg">
-    <div id="rel"></div>
-    <button class="panah" id="kiri" aria-label="Foto sebelumnya">‹</button>
-    <button class="panah" id="kanan" aria-label="Foto berikutnya">›</button>
+  <div class="kabur" id="kabur"></div>
+  <div class="atas kiri">
+    <button id="selesai" class="bulat" aria-label="Kembali ke galeri">‹</button>
+    <div><b id="jumlah"></b><span id="info"></span></div>
   </div>
-  <div class="bawah">
-    <div id="qr"></div>
-    <div>
-      <h1 id="jumlah"></h1>
-      <p id="info"></p>
-      <p>Pindai QR untuk mengunduh foto ini.<br>Geser untuk melihat foto lain.</p>
-      <a id="unduh" class="tombol">⬇ Unduh</a><button id="selesai" class="kedua">Selesai</button>
+  <div class="isi">
+    <div class="pg">
+      <div id="rel"></div>
+      <button class="panah" id="kiri" aria-label="Foto sebelumnya">‹</button>
+      <button class="panah" id="kanan" aria-label="Foto berikutnya">›</button>
+    </div>
+    <div class="bawah">
+      <div id="qr"></div>
+      <p>Pindai QR dengan HP, atau unduh langsung.</p>
+      <a id="unduh">⬇&nbsp; Unduh foto</a>
     </div>
   </div>
 </section>
@@ -329,6 +346,7 @@ function qr() {
   $('kanan').hidden = idx >= hasil.length - 1;
   // Unduh sama seperti foto.html: link unduhan langsung Drive, iOS lewat lembar bagikan.
   const id = hasil[idx];
+  $('kabur').style.backgroundImage = 'url("https://lh3.googleusercontent.com/d/' + id + '=w400")';
   $('unduh').href = 'https://drive.usercontent.google.com/download?id=' + id + '&export=download';
   berkas = null;
   if (ios && navigator.canShare) {
@@ -423,6 +441,7 @@ function kecil(id) {
   img.loading = 'lazy';
   img.alt = '';
   img.src = 'https://drive.google.com/thumbnail?id=' + id + '&sz=w400';
+  img.onerror = () => { if (!img.dataset.cadangan) { img.dataset.cadangan = 1; img.src = 'https://lh3.googleusercontent.com/d/' + id + '=w400'; } };
   img.onclick = () => grel.scrollTo({ left: ids.indexOf(id) * grel.clientWidth, behavior: 'smooth' });
   return img;
 }
@@ -434,6 +453,7 @@ function tampilGaleri() {
   q.make();
   $('gqr').innerHTML = q.createSvgTag({ cellSize: 4, margin: 0, scalable: true });
   $('qrkotak').style.visibility = 'visible';
+  $('gkabur').style.backgroundImage = 'url("https://lh3.googleusercontent.com/d/' + ids[gidx] + '=w400")';
   $('gkiri').style.visibility = gidx > 0 ? 'visible' : 'hidden';
   $('gkanan').style.visibility = gidx < ids.length - 1 ? 'visible' : 'hidden';
   [...strip.children].forEach((el, k) => el.classList.toggle('aktif', k === gidx));
