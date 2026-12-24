@@ -1,0 +1,53 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex">
+<title>QR galeri tamu</title>
+<!--
+  Kartu QR galeri tamu untuk dicetak (PRD 1.9). Cadangan bila tidak ada TV atau monitor galeri.
+  Dibuka dari daftar acara Apps Script: cetak.html#u=<link galeri tamu>&a=<nama acara>.
+-->
+<style>
+  * { box-sizing: border-box; }
+  body { margin: 0; background: #fff; color: #111; font: 16px/1.4 system-ui, -apple-system, sans-serif; text-align: center; }
+  .kartu { max-width: 560px; margin: 32px auto; padding: 32px 24px; border: 2px solid #111; border-radius: 24px; }
+  h1 { margin: 0 0 4px; font-size: 30px; }
+  .ajak { margin: 0; font-size: 20px; font-weight: 600; }
+  #qr { width: min(80vw, 380px); height: min(80vw, 380px); margin: 24px auto; }
+  #qr svg { width: 100%; height: 100%; display: block; }
+  .ket { margin: 4px 0; color: #555; }
+  button { margin: 8px auto 24px; padding: 14px 32px; border: 0; border-radius: 12px; background: #111; color: #fff; font: 600 18px system-ui, sans-serif; cursor: pointer; }
+  @media print { button { display: none; } .kartu { margin-top: 0; } }
+</style>
+</head>
+<body>
+<div class="kartu">
+  <h1 id="nama">Galeri foto</h1>
+  <p class="ajak">Pindai untuk melihat dan mengunduh foto acara</p>
+  <div id="qr"></div>
+  <p class="ket">Geser untuk melihat foto, lalu tekan Unduh foto.</p>
+  <p class="ket">Tanpa login, tanpa aplikasi · babCepatFoto</p>
+</div>
+<button onclick="print()">Cetak</button>
+<script src="https://cdn.jsdelivr.net/npm/qrcode-generator@2.0.4/dist/qrcode.js"></script>
+<script>
+  const P = new URLSearchParams(location.hash.slice(1));
+  let u = P.get('u') || '';
+  while (/^https?%3A/i.test(u)) u = decodeURIComponent(u); // HtmlService bisa meng-encode href sekali lagi
+  const nama = (P.get('a') || '').slice(0, 80);
+  if (nama) { document.getElementById('nama').textContent = nama; document.title = 'QR galeri · ' + nama; }
+  // Hanya link galeri tamu babCepatFoto, dan tidak pernah link layar yang berkunci.
+  const sah = u.startsWith(new URL('layar.html#', location.href).href) && /[#&]tamu=1(&|$)/.test(u) && !/[#&]k=/.test(u);
+  if (sah) {
+    const q = qrcode(0, 'M');
+    q.addData(u);
+    q.make();
+    document.getElementById('qr').innerHTML = q.createSvgTag({ cellSize: 4, margin: 0, scalable: true });
+  } else {
+    document.getElementById('qr').textContent = 'Link galeri tidak lengkap. Buka QR cetak dari daftar acara.';
+  }
+</script>
+</body>
+</html>

@@ -83,7 +83,11 @@
   #hasil .bawah p { margin: 0; font-size: 13px; color: #d0d3d8; }
   #qr { width: min(22vh, 40vw, 200px); height: min(22vh, 40vw, 200px); background: #fff; border-radius: 14px; padding: 10px; }
   #qr svg { width: 100%; height: 100%; display: block; }
-  #unduh { display: flex; align-items: center; justify-content: center; gap: 10px; width: min(100%, 420px); height: 56px; margin: 0; padding: 0; border-radius: 28px; background: #fff; color: #111; font: 700 18px system-ui, sans-serif; text-decoration: none; cursor: pointer; }
+  /* Mode tamu (galeri di HP tamu dari QR cetak): tanpa QR dan cari wajah, unduh lewat tombol. */
+  .tamu #bukaWajah, .tamu .qrkotak { display: none !important; }
+  #gunduh { display: none; align-self: center; width: min(calc(100% - 40px), 420px); margin: 14px 0 6px; }
+  .tamu #gunduh { display: flex; }
+  .pil { display: flex; align-items: center; justify-content: center; gap: 10px; width: min(100%, 420px); height: 56px; margin: 0; padding: 0; border-radius: 28px; background: #fff; color: #111; font: 700 18px system-ui, sans-serif; text-decoration: none; cursor: pointer; }
   @media (orientation: landscape) and (min-width: 700px) {
     #kamera, .isi { flex-direction: row; }
     #hasil .bawah { width: 340px; }
@@ -105,6 +109,7 @@
       <button class="panah" id="gkanan" aria-label="Foto berikutnya">›</button>
     </div>
     <div class="qrkotak" id="qrkotak"><div id="gqr"></div>Pindai untuk unduh</div>
+    <a id="gunduh" class="pil">⬇&nbsp; Unduh foto</a>
   </div>
   <div id="strip"></div>
 </section>
@@ -135,11 +140,10 @@
     <div class="bawah">
       <div id="qr"></div>
       <p>Pindai QR dengan HP, atau unduh langsung.</p>
-      <a id="unduh">⬇&nbsp; Unduh foto</a>
+      <a id="unduh" class="pil">⬇&nbsp; Unduh foto</a>
     </div>
   </div>
 </section>
-<script src="https://cdn.jsdelivr.net/npm/@vladmandic/face-api@1.7.15/dist/face-api.js"></script>
 <script src="https://cdn.jsdelivr.net/npm/qrcode-generator@2.0.4/dist/qrcode.js"></script>
 <script>
 // Galeri layar acara + cari wajah dalam satu halaman (PRD 1.8). Dibuka dari daftar acara Apps Script: #api=<alamat /exec>&f=<id folder acara>.
@@ -148,6 +152,8 @@
 const P = new URLSearchParams(location.hash.slice(1));
 const F = P.get('f') || '';
 let API = P.get('api') || '';
+const K = P.get('k') || ''; // kunci layar: hanya link layar dari daftar acara yang boleh membaca dan menyetor data wajah
+const TAMU = P.get('tamu') === '1'; // galeri di HP tamu (QR cetak), tanpa cari wajah
 if (API.startsWith('https%3A')) API = decodeURIComponent(API); // HtmlService meng-encode isi href sekali lagi
 const MODEL = 'https://cdn.jsdelivr.net/npm/@vladmandic/face-api@1.7.15/model/';
 const BATAS = 0.5; // jarak deskriptor, dari uji 23 Des 2026: orang sama 0,22–0,32, orang lain 0,69
@@ -202,7 +208,7 @@ function siap() {
 async function ambilIndeks() {
   terakhirAmbil = Date.now();
   try {
-    const j = await (await fetch(API + '?a=wajah&f=' + encodeURIComponent(F))).json();
+    const j = await (await fetch(API + '?a=wajah&f=' + encodeURIComponent(F) + '&k=' + encodeURIComponent(K))).json();
     if (!j.ok) return;
     for (const [id, faces] of Object.entries(j.wajah)) {
       if (index.has(id)) continue;
@@ -216,7 +222,7 @@ async function ambilIndeks() {
 
 async function setor(kirim) {
   if (!Object.keys(kirim).length) return;
-  const body = JSON.stringify({ f: F, wajah: kirim });
+  const body = JSON.stringify({ f: F, k: K, wajah: kirim });
   for (const id in kirim) delete kirim[id];
   try { await fetch(API, { method: 'POST', body }); } catch {} // teks biasa: tanpa preflight CORS
 }
@@ -344,23 +350,34 @@ function qr() {
   $('info').textContent = `Foto ${idx + 1} dari ${hasil.length}`;
   $('kiri').hidden = idx === 0;
   $('kanan').hidden = idx >= hasil.length - 1;
-  // Unduh sama seperti foto.html: link unduhan langsung Drive, iOS lewat lembar bagikan.
   const id = hasil[idx];
   $('kabur').style.backgroundImage = 'url("https://lh3.googleusercontent.com/d/' + id + '=w400")';
-  $('unduh').href = 'https://drive.usercontent.google.com/download?id=' + id + '&export=download';
-  berkas = null;
-  if (ios && navigator.canShare) {
-    fetch('https://lh3.googleusercontent.com/d/' + id + '=s0').then((r) => (r.ok ? r.blob() : Promise.reject())).then((b) => {
-      const f = new File([b], 'foto-' + id.slice(-6) + '.jpg', { type: 'image/jpeg' });
-      if (hasil[idx] === id && navigator.canShare({ files: [f] })) berkas = f;
-    }).catch(() => {});
-  }
+  siapkanUnduh($('unduh'), id);
 }
 
-$('unduh').onclick = (e) => {
+// Unduh sama seperti foto.html: link unduhan langsung Drive, iOS lewat lembar bagikan.
+// iOS: berkas diambil setelah foto dilihat 0,7 detik, agar menggeser cepat tidak mengunduh semua foto ukuran asli.
+let tungguUnduh = 0;
+function siapkanUnduh(a, id) {
+  a.href = 'https://drive.usercontent.google.com/download?id=' + id + '&export=download';
+  a.dataset.id = id;
+  berkas = null;
+  clearTimeout(tungguUnduh);
+  if (!ios || !navigator.canShare) return;
+  tungguUnduh = setTimeout(() => {
+    fetch('https://lh3.googleusercontent.com/d/' + id + '=s0').then((r) => (r.ok ? r.blob() : Promise.reject())).then((b) => {
+      const f = new File([b], 'foto-' + id.slice(-6) + '.jpg', { type: 'image/jpeg' });
+      if (a.dataset.id === id && navigator.canShare({ files: [f] })) berkas = f;
+    }).catch(() => {});
+  }, 700);
+}
+
+const klikUnduh = (info) => (e) => {
   if (berkas) { e.preventDefault(); navigator.share({ files: [berkas] }).catch(() => {}); }
-  else if (ios) { e.preventDefault(); $('info').textContent = 'Foto sedang disiapkan, ketuk Unduh lagi sebentar lagi.'; }
+  else if (ios) { e.preventDefault(); $(info).textContent = 'Foto sedang disiapkan, ketuk Unduh lagi sebentar lagi.'; }
 };
+$('unduh').onclick = klikUnduh('info');
+$('gunduh').onclick = klikUnduh('ginfo');
 const geser = (d) => rel.scrollTo({ left: (idx + d) * rel.clientWidth, behavior: 'smooth' });
 $('kiri').onclick = () => geser(-1);
 $('kanan').onclick = () => geser(1);
@@ -454,6 +471,7 @@ function tampilGaleri() {
   $('gqr').innerHTML = q.createSvgTag({ cellSize: 4, margin: 0, scalable: true });
   $('qrkotak').style.visibility = 'visible';
   $('gkabur').style.backgroundImage = 'url("https://lh3.googleusercontent.com/d/' + ids[gidx] + '=w400")';
+  if (TAMU) siapkanUnduh($('gunduh'), ids[gidx]);
   $('gkiri').style.visibility = gidx > 0 ? 'visible' : 'hidden';
   $('gkanan').style.visibility = gidx < ids.length - 1 ? 'visible' : 'hidden';
   [...strip.children].forEach((el, k) => el.classList.toggle('aktif', k === gidx));
@@ -506,8 +524,16 @@ async function main() {
   }
   muat();
   setInterval(muat, 10000);
+  if (TAMU) return; // galeri tamu: model wajah tidak diunduh
   await muatIndeks().catch(() => {});
   ambilIndeks();
+  await new Promise((ok, no) => {
+    const s = document.createElement('script');
+    s.src = 'https://cdn.jsdelivr.net/npm/@vladmandic/face-api@1.7.15/dist/face-api.js';
+    s.onload = ok;
+    s.onerror = no;
+    document.head.appendChild(s);
+  });
   await Promise.all([
     faceapi.nets.ssdMobilenetv1.loadFromUri(MODEL),
     faceapi.nets.faceLandmark68Net.loadFromUri(MODEL),
@@ -546,11 +572,12 @@ addEventListener('keydown', (e) => {
 addEventListener('resize', () => { grel.scrollLeft = gidx * grel.clientWidth; rel.scrollLeft = idx * rel.clientWidth; });
 for (const ev of ['pointerdown', 'touchstart', 'wheel', 'keydown']) addEventListener(ev, () => { sentuh = Date.now(); }, { passive: true });
 setInterval(() => {
-  if (Date.now() - sentuh < DIAM) return;
+  if (TAMU || Date.now() - sentuh < DIAM) return; // HP tamu: tidak dikembalikan ke foto terbaru
   if ($('galeri').hidden) tutup();
   else if (gidx !== 0) grel.scrollTo({ left: 0, behavior: 'smooth' });
 }, 5000);
-if (P.get('cari') === '1') bukaKamera(); // dari alamat lama wajah.html
+if (TAMU) document.body.classList.add('tamu');
+else if (P.get('cari') === '1') bukaKamera(); // dari alamat lama wajah.html
 main();
 </script>
 </body>
